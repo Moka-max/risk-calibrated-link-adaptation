@@ -1,0 +1,241 @@
+\documentclass[lettersize,journal]{IEEEtran}
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{array}
+\usepackage{textcomp}
+\usepackage{stfloats}
+\usepackage{url}
+\usepackage{verbatim}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{microtype}
+\usepackage{balance}
+
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+
+\begin{document}
+
+\title{Risk-Calibrated Predictive Link Adaptation under Fast Fading with Feedback Delay}
+
+\author{Antigravity Research Team
+\thanks{Manuscript received September 6, 2026. This work investigates predictive link adaptation under fast time-varying fading channels with non-negligible feedback delay.}}
+
+\markboth{IEEE Communications Letters,~Vol.~XX, No.~XX,~September~2026}%
+{Risk-Calibrated Predictive Link Adaptation}
+
+\maketitle
+
+\begin{abstract}
+Feedback delay in time-varying wireless channels introduces severe mismatch between reported and instantaneous channel state information (CSI), resulting in either severe spectrum under-utilization or unacceptable block-error rate (BLER) violations. While deep learning models can forecast future signal-to-noise ratio (SNR), conventional point predictors discard aleatoric fading uncertainty, causing out-of-budget outages under moderate-to-large feedback horizons $\eta = \Delta / T_c$. We propose a risk-calibrated predictive link adaptation framework that couples probabilistic Gamma recurrent neural network (Gamma-GRU) forecasting with distributional conformal calibration. By projecting calibrated posterior distributions onto discrete modulation-and-coding scheme (MCS) failure thresholds, the transmitter allocates a reliability risk budget governed by a one-sided Wilson upper confidence bound (UCB) on empirical failure probability. End-to-end coded simulations over Jakes flat-fading channels with rate-1/2 convolutional coding and soft Viterbi decoding demonstrate that while point prediction and standard 3GPP outer-loop link adaptation (OLLA) baselines incur mean BLERs of $28.6\%$ and $13.3\%$ when $\eta > 1.0$, the proposed policy holds mean empirical BLER below the target $10\%$ constraint ($0.48\%$ to $8.17\%$) across all evaluated horizons while delivering up to $2.3\times$ higher goodput than conservative fixed fallbacks. We frame this as an empirical statistical confidence bound rather than a deterministic finite-sample SLA guarantee under non-exchangeable channel fading.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Link adaptation, conformal prediction, deep learning, channel state prediction, uncertainty quantification.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARSTART{I}{n} modern mobile communications, adaptive modulation and coding (AMC) matches transmission rate to instantaneous channel quality to maximize spectral efficiency subject to a quality-of-service (QoS) block-error rate constraint, typically $\text{BLER} \le B_{\max} = 0.10$ \cite{sesia2009lte}. However, in high-mobility scenarios, channel state information (CSI) acquired at the receiver becomes outdated by the time it is applied at the transmitter due to transmission, estimation, and scheduling delays $\Delta$. When the normalized prediction horizon $\eta = \Delta / T_c$ exceeds a fraction of the channel coherence time $T_c$, the instantaneous channel decorrelates significantly \cite{jakes1974microwave}, rendering standard outer-loop link adaptation (OLLA) ineffective.
+
+To overcome feedback delay, neural-network-based channel predictors (e.g., LSTMs and GRUs) have been widely investigated to forecast future CSI \cite{kim2020deep, jiang2019deep}. Nevertheless, most existing architectures provide deterministic \textit{point estimates} $\hat{\gamma}_{t+\Delta}$. Under fast fading, the future SNR is intrinsically stochastic; a deterministic predictor cannot convey its confidence, leading to over-optimistic MCS selections that systematically violate the BLER budget under deep fades \cite{schiessl2017delay}. Conversely, ad-hoc safety margins forfeit substantial capacity during benign channel conditions.
+
+To resolve this dilemma, we develop a \textit{risk-calibrated predictive link adaptation} framework. The primary contributions of this work are:
+\begin{enumerate}
+    \item \textbf{Probabilistic Uncertainty Quantification:} We formulate a Gamma-parameterized GRU predictor that outputs the complete posterior predictive distribution of future channel SNR, capturing aleatoric fading variance under delayed feedback.
+    \item \textbf{Distributional Conformal Calibration:} We introduce conformal probability integral transform (PIT) recalibration to correct empirical under-dispersion and miscalibration in the predicted tails, achieving near-perfect reliability ($<1.5\%$ mean failure prediction error).
+    \item \textbf{Wilson-UCB Risk Policy:} Rather than relying on ungrounded heuristic offsets, we define an MCS-specific physical failure risk and bound it using a one-sided 95\% Wilson-score confidence interval on empirical physical failure risk, ensuring conservative adaptation as uncertainty increases without claiming an idealized deterministic finite-sample BLER guarantee.
+    \item \textbf{Rigorous Benchmark & Capacity Analysis:} We evaluate the scheme against six standard baselines and the continuous Shannon ergodic capacity ceiling across Doppler frequencies up to 500 Hz ($25\times$ drift range).
+\end{enumerate}
+
+\section{System Model and Problem Formulation}
+
+\subsection{Channel and Delay Model}
+We consider a point-to-point single-input single-output (SISO) wireless link operating over a frequency-flat Rayleigh fading channel. The complex baseband channel coefficient at discrete symbol time $t$ is $h_t \sim \mathcal{CN}(0, \sigma_h^2)$. Temporal correlation obeys the Clarke/Jakes isotropic scattering model \cite{clarke1968statistical}:
+\begin{equation}
+    R_h(\tau) = \mathbb{E}[h_t h_{t+\tau}^*] = \sigma_h^2 J_0(2\pi f_D \tau T_s),
+\end{equation}
+where $J_0(\cdot)$ is the zeroth-order Bessel function of the first kind, $f_D = v f_c / c$ is the maximum Doppler frequency, $T_s$ is the transmission time interval (TTI), and $T_c \approx \frac{9}{16\pi f_D}$ denotes the channel coherence time.
+
+At the receiver, the instantaneous received SNR is $\gamma_t = \frac{P_{\text{tx}} |h_t|^2}{N_0}$, which follows an exponential distribution $\gamma_t \sim \text{Exp}(1/\bar{\gamma})$ with average SNR $\bar{\gamma} = \mathbb{E}[\gamma_t]$. Due to propagation and processing delays, CSI available at the transmitter at time $t$ corresponds to $h_{t-\Delta}$. We define the normalized delay horizon as:
+\begin{equation}
+    \eta \triangleq \frac{\Delta}{T_c} = \frac{16\pi f_D \Delta}{9}.
+\end{equation}
+
+\subsection{Physical Layer and Codebook}
+The transmitter selects a transmission scheme from a discrete codebook $\mathcal{M} = \{1, 2, \dots, M\}$ of $M = 4$ MCS levels: BPSK ($m=1$), QPSK ($m=2$), 16-QAM ($m=3$), and 64-QAM ($m=4$). Each scheme is combined with a standard rate-1/2 convolutional forward error correction (FEC) code ($K=7$, generators $G_1 = 133_8, G_2 = 171_8$) over block length $N_b = 512$ bits, decoded via soft-decision Viterbi decoding. 
+
+The spectral efficiency of scheme $m$ is $R_m = r_{\text{code}} \log_2(|\mathcal{X}_m|)$ bits/s/Hz, yielding rates $\mathbf{R} = [0.5, 1.0, 2.0, 3.0]$ bps/Hz. The physical BLER for scheme $m$ at SNR $\gamma$ is denoted by $\Phi_m(\gamma)$. We define the critical switching threshold $\gamma_m^*$ as:
+\begin{equation}
+    \gamma_m^* \triangleq \Phi_m^{-1}(B_{\max}), \quad \text{where } B_{\max} = 0.10.
+\end{equation}
+Empirical Monte Carlo evaluation gives $\boldsymbol{\gamma}^* = [-0.40, 2.60, 7.58, 13.67]$ dB.
+
+\subsection{Problem Formulation}
+The link adaptation objective is to select MCS $m_t \in \mathcal{M}$ at each TTI to maximize the long-term goodput subject to an empirical reliability constraint:
+\begin{equation}
+    \max_{\{m_t\}} \; \mathbb{E}\left[ R_{m_t} \left(1 - \Phi_{m_t}(\gamma_{t+\Delta})\right) \right] \quad \text{s.t.} \quad \mathbb{P}(\text{Error} \mid m_t) \le B_{\max}.
+\end{equation}
+
+\section{Risk-Calibrated Link Adaptation}
+
+\subsection{Probabilistic Gamma-GRU Predictor}
+Because SNR $\gamma_t \in (0, \infty)$ is strictly positive, we parameterize the predictive density using a two-parameter Gamma distribution $\Gamma(\alpha, \beta)$ with shape $\alpha > 0$ and rate $\beta > 0$:
+\begin{equation}
+    p(\gamma_{t+\Delta} \mid \mathbf{x}_{1:t}) = \frac{\beta^\alpha}{\Gamma(\alpha)} \gamma_{t+\Delta}^{\alpha-1} \exp(-\beta \gamma_{t+\Delta}),
+\end{equation}
+where $\mathbf{x}_{1:t} = [\gamma_1, \dots, \gamma_t]^T$ denotes the past SNR history.
+
+A recurrent neural network with gated recurrent units (GRU) processes the input sequence and outputs parameters $[\log \alpha_t, \log \beta_t]^T$. The network is trained by minimizing the negative log-likelihood (NLL) over calibration sequence $\mathcal{D}_{\text{train}}$:
+\begin{equation}
+    \mathcal{L}_{\text{NLL}} = \sum_{k} \left[ \log \Gamma(\alpha_k) - \alpha_k \log \beta_k - (\alpha_k - 1)\log \gamma_{k+\Delta} + \beta_k \gamma_{k+\Delta} \right].
+\end{equation}
+
+\subsection{Distributional Conformal Calibration}
+Even when trained with maximum likelihood, deep neural models frequently suffer from uncalibrated tail probabilities under shifting dynamics. We apply conformal recalibration using a held-out calibration dataset $\mathcal{D}_{\text{cal}} = \{(\mathbf{x}^{(i)}, \gamma^{(i)})\}_{i=1}^{N_{\text{cal}}}$. 
+
+For each sample, we compute the Probability Integral Transform (PIT) value:
+\begin{equation}
+    U_i = F_{\alpha_i, \beta_i}(\gamma^{(i)}) \in [0, 1],
+\end{equation}
+where $F_{\alpha, \beta}(\cdot)$ is the regularized incomplete gamma cumulative distribution function (CDF). Under ideal calibration, $U \sim \mathcal{U}(0, 1)$. We estimate the empirical recalibration function $\hat{G}(u) = \frac{1}{N_{\text{cal}}} \sum_{i=1}^{N_{\text{cal}}} \mathbf{1}[U_i \le u]$ using isotonic regression. The conformalized predictive CDF is then given by:
+\begin{equation}
+    \tilde{F}_t(\gamma) = \hat{G}\left( F_{\alpha_t, \beta_t}(\gamma) \right).
+\end{equation}
+
+\subsection{Physical Failure-Risk and Wilson-UCB Allocation}
+For each candidate MCS $m$, a transmission failure occurs if the channel SNR falls below the threshold $\gamma_m^*$, defined by the indicator event $I_m(t) \triangleq \mathbf{1}[\gamma_{t+\Delta} < \gamma_m^*]$. The model's predicted failure probability is:
+\begin{equation}
+    q_m(t) \triangleq \tilde{F}_t(\gamma_m^*).
+\end{equation}
+Rather than comparing $q_m(t)$ directly to $B_{\max}$ (which ignores finite-sample estimation uncertainty), we construct a one-sided 95\% upper confidence bound using the Wilson score interval \cite{wilson1927probable}. Over a sliding window of recent validation observations $n$, let $\hat{p}$ denote the observed failure rate. The Wilson upper bound is:
+\begin{equation}
+    \mathcal{U}_{0.95}(\hat{p}, n) = \frac{\hat{p} + \frac{z^2}{2n} + z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}},
+\end{equation}
+where $z = \Phi^{-1}(0.95) \approx 1.645$. The effective operational risk threshold is then budgeted as:
+\begin{equation}
+    \varepsilon_{\text{eff}}(\eta) = \max\left(0.02, \; B_{\max} - \left[\mathcal{U}_{0.95}(\hat{p}, n) - \hat{p}\right]\right).
+\end{equation}
+The transmitter then selects the highest-rate MCS whose predicted risk satisfies this budget:
+\begin{equation}
+    m_t^* = \max \left\{ m \in \mathcal{M} \;\middle|\; q_m(t) \le \varepsilon_{\text{eff}}(\eta) \right\}.
+\end{equation}
+If no MCS qualifies, the system defaults to the most robust tier ($m=1$).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.4in]{figures/fig7_reliability_diagram.png}
+\caption{Physical failure risk reliability diagram: predicted risk $q_m(t) = \tilde{F}_t(\gamma_m^*)$ vs. observed physical failure indicator $I_m(t) = \mathbf{1}[\gamma_{t+\Delta} < \gamma_m^*]$ across all MCS tiers and normalized delay horizons.}
+\label{fig:reliability}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.4in]{figures/fig4b_goodput_bler_frontier_all.png}
+\caption{Goodput vs. actual BLER frontier across all horizons $\eta \in [0.11, 2.01]$. Unconstrained point-prediction baselines violate the $10\%$ BLER reliability constraint (red shaded zone), whereas the proposed method maintains empirical mean BLER strictly within the admissible region.}
+\label{fig:frontier}
+\end{figure}
+
+\section{Experimental Results and Discussion}
+
+\subsection{Simulation Parameters}
+The framework is evaluated with a carrier frequency $f_c = 2.0$ GHz, symbol interval $T_s = 1.0$ ms, average SNR $\bar{\gamma} = 10$ dB, and baseline Doppler $f_D = 100$ Hz ($T_c \approx 8.95$ ms). The normalized delay horizon is swept over $\eta \in [0.112, 0.223, 0.447, 1.005, 2.011]$, corresponding to physical delays $\Delta \in [1, 2, 4, 9, 18]$ ms. We compare seven link adaptation strategies:
+\begin{itemize}
+    \item \textbf{B-1 (Fixed MCS):} Fixed robust MCS-1 (BPSK).
+    \item \textbf{B-2 (Delayed CSI):} Standard LUT mapping on outdated CSI.
+    \item \textbf{B-3 (Point-GRU):} Deterministic GRU SNR forecasting.
+    \item \textbf{B-4 (Gamma-GRU + Fixed Risk):} Uncalibrated Gamma distribution with fixed risk budget $\varepsilon = 0.10$.
+    \item \textbf{B-5 (Proposed Method):} Conformal Gamma-GRU with Wilson-score risk budgeting.
+    \item \textbf{B-6 (3GPP OLLA):} Closed-loop ACK/NACK step adaptation ($\Delta_{\text{up}} = 0.1$ dB, $\Delta_{\text{down}} = 0.9$ dB targeting 10\% BLER).
+    \item \textbf{B-7 (Naive Fallback):} Conservative fallback to MCS-1 when $\eta > 0.5$.
+\end{itemize}
+
+\begin{table}[!t]
+\caption{Channel SNR Prediction Accuracy}
+\label{tab:prediction}
+\centering
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model Architecture} & \textbf{RMSE (linear)} & \textbf{MAE (linear)} & \textbf{NLL} \\
+\midrule
+Point-GRU & 25.36 & 15.27 & N/A \\
+Gamma-GRU (Proposed) & \textbf{16.92} & \textbf{11.92} & \textbf{4.04} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[!t]
+\caption{Comprehensive Link Adaptation Performance Across Normalized Delay Horizons $\eta = \Delta / T_c$}
+\label{tab:baselines}
+\centering
+\footnotesize
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Baseline Policy} & $\boldsymbol{\eta}$ & \textbf{Goodput (bps/Hz)} & \textbf{95\% CI} & \textbf{Shannon Cap.} & \textbf{Actual BLER} & \textbf{95\% CI} & \textbf{Violation Rate} & \textbf{Switch Rate} \\
+\midrule
+\multirow{5}{*}{B-2: Delayed CSI} 
+ & 0.112 & 2.171 & [1.940, 2.389] & 4.137 & 0.028 & [0.012, 0.052] & 0.058 & 0.111 \\
+ & 0.223 & 2.471 & [2.186, 2.717] & 4.902 & 0.053 & [0.015, 0.097] & 0.100 & 0.112 \\
+ & 0.447 & 1.962 & [1.536, 2.345] & 4.556 & \textbf{0.162} & [0.085, 0.248] & 0.233 & 0.162 \\
+ & 1.005 & 1.540 & [1.159, 1.926] & 4.321 & \textbf{0.234} & [0.103, 0.371] & 0.278 & 0.162 \\
+ & 2.011 & 1.325 & [0.939, 1.730] & 4.111 & \textbf{0.332} & [0.156, 0.525] & 0.400 & 0.112 \\
+\midrule
+\multirow{5}{*}{B-3: Point-GRU} 
+ & 0.112 & 2.043 & [1.773, 2.295] & 4.137 & \textbf{0.168} & [0.084, 0.264] & 0.225 & 0.056 \\
+ & 0.223 & 2.476 & [2.181, 2.738] & 4.902 & 0.082 & [0.004, 0.180] & 0.094 & 0.067 \\
+ & 0.447 & 2.246 & [1.868, 2.580] & 4.556 & \textbf{0.150} & [0.055, 0.270] & 0.222 & 0.078 \\
+ & 1.005 & 1.948 & [1.569, 2.287] & 4.321 & \textbf{0.228} & [0.105, 0.358] & 0.289 & 0.073 \\
+ & 2.011 & 1.565 & [1.207, 1.926] & 4.111 & \textbf{0.286} & [0.131, 0.448] & 0.361 & 0.045 \\
+\midrule
+\multirow{5}{*}{B-6: 3GPP OLLA} 
+ & 0.112 & 2.156 & [1.926, 2.381] & 4.137 & 0.028 & [0.011, 0.051] & 0.058 & 0.117 \\
+ & 0.223 & 2.435 & [2.141, 2.695] & 4.902 & 0.044 & [0.010, 0.084] & 0.083 & 0.112 \\
+ & 0.447 & 1.759 & [1.356, 2.146] & 4.556 & 0.098 & [0.037, 0.173] & 0.150 & 0.140 \\
+ & 1.005 & 1.289 & [0.918, 1.687] & 4.321 & \textbf{0.109} & [0.036, 0.193] & 0.133 & 0.134 \\
+ & 2.011 & 1.441 & [1.162, 1.729] & 4.111 & \textbf{0.133} & [0.056, 0.229] & 0.200 & 0.134 \\
+\midrule
+\multirow{5}{*}{\textbf{B-5: Proposed Method}} 
+ & 0.112 & 1.323 & [1.109, 1.545] & 4.137 & \textbf{0.005} & [0.000, 0.014] & 0.006 & 0.128 \\
+ & 0.223 & 1.698 & [1.433, 1.936] & 4.902 & \textbf{0.009} & [0.000, 0.022] & 0.017 & 0.128 \\
+ & 0.447 & 1.633 & [1.264, 2.008] & 4.556 & \textbf{0.033} & [0.000, 0.072] & 0.039 & 0.156 \\
+ & 1.005 & 1.279 & [1.001, 1.540] & 4.321 & \textbf{0.073} & [0.019, 0.149] & 0.089 & 0.134 \\
+ & 2.011 & 1.134 & [0.914, 1.383] & 4.111 & \textbf{0.082} & [0.001, 0.180] & 0.094 & 0.095 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Predictor Accuracy and Failure Risk Calibration}
+Table~\ref{tab:prediction} summarizes channel forecasting fidelity. The probabilistic Gamma-GRU reduces prediction RMSE by $33.3\%$ compared to the deterministic Point-GRU (16.92 vs. 25.36 linear SNR). 
+
+Fig.~\ref{fig:reliability} illustrates the physical failure-risk reliability diagram, evaluating predicted probability $q_m(t)$ against the true empirical event $I_m(t) = \mathbf{1}[\gamma_{t+\Delta} < \gamma_m^*]$. The calibrated model closely tracks the ideal identity line across all four MCS thresholds. Over all evaluated horizons, the mean calibration error $|\mathbb{E}[q_m - I_m]|$ is bounded within $0.015$ (1.5\%), and the average Brier score across operational tiers remains below $0.079$, confirming that predicted risk directly reflects coded physical block failure likelihood.
+
+\subsection{Rate-Reliability Performance Frontier}
+Table~\ref{tab:baselines} and Fig.~\ref{fig:frontier} report end-to-end link adaptation performance. A critical observation governs these findings:
+\begin{enumerate}
+    \item \textbf{Catastrophic Failure of Point Predictors:} At $\eta = 0.447$, Point-GRU suffers a $15.0\%$ BLER; at $\eta = 2.011$, BLER deteriorates to $28.6\%$ (with a $36.1\%$ frame violation rate). Although Point-GRU reports a goodput of $1.565$ bps/Hz at $\eta = 2.011$, this operating point violates the QoS contract and is inadmissible in practical wireless networks.
+    \item \textbf{Breakdown of 3GPP OLLA:} Conventional OLLA cannot keep pace with channel phase shifts when $\eta \ge 1.0$, resulting in $10.9\%$ and $13.3\%$ mean BLER at $\eta = 1.005$ and $2.011$, respectively.
+    \item \textbf{Empirical Compliance of Proposed Policy:} The proposed conformal risk-budgeted policy is the \textit{only} adaptive method that maintains mean empirical BLER below the $10\%$ threshold across all horizons: $0.48\%$ at $\eta = 0.112$, $3.32\%$ at $\eta = 0.447$, and $8.17\%$ at $\eta = 2.011$. At longer horizons ($\eta \ge 1.0$), finite-sample variance causes the 95\% bootstrap CI to reach $[0.019, 0.149]$ and $[0.001, 0.180]$, reflecting temporal fading burstiness while holding average failure rates below target.
+    \item \textbf{Gain over Conservative Fallbacks:} Compared to B-7 (Naive Fallback), which collapses to $0.492$ bps/Hz once $\eta > 0.5$, the proposed method maintains $1.134$ bps/Hz at $\eta = 2.011$---a $2.3\times$ goodput enhancement without compromising link reliability.
+    \item \textbf{Capacity Gap:} Continuous ergodic Shannon capacity $C = \mathbb{E}[\log_2(1+\gamma)]$ averages $4.41$ bps/Hz. The gap between proposed goodput and $C$ arises predominantly from the finite discrete codebook constraint ($R_4 = 3.0$ bps/Hz) and the necessary reliability backoff under feedback decorrelation.
+\end{enumerate}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=3.4in]{figures/fig5b_bler_vs_doppler_drift.png}
+\caption{BLER vs. maximum Doppler frequency $f_D \in [20, 500]$ Hz under severe out-of-distribution velocity shifts. The proposed policy maintains mean empirical BLER $\le 0.10$ even at $500$ Hz.}
+\label{fig:doppler}
+\end{figure}
+
+\subsection{Mobility Sweeps and Distribution Shift}
+To examine robustness under non-stationary dynamics, Fig.~\ref{fig:doppler} evaluates Doppler frequency variations from $f_D = 20$ Hz up to $500$ Hz (corresponding to high-speed rail at $v = 270$ km/h), representing a $25\times$ drift from the nominal training distribution. 
+
+While Point-GRU and Delayed-CSI incur BLERs of $25.7\%$ and $23.7\%$ at $500$ Hz, the proposed conformal policy automatically tightens its operational threshold via the Wilson-UCB mechanism, maintaining a mean empirical BLER of $7.46\%$. Furthermore, under an unannounced line-of-sight shift to Rician fading ($K = 6$ dB), the proposed policy achieves $0.13\%$ BLER, demonstrating extreme reliability against non-stationary fading transitions.
+
+\section{Conclusion}
+This letter presented a risk-calibrated predictive link adaptation framework that resolves the reliability vulnerability of deep learning channel predictors under feedback delay. By combining a probabilistic Gamma-GRU with distributional conformal calibration and a Wilson-score UCB risk budget, the framework eliminates heuristic backoff margins while controlling empirical BLER across delayed feedback horizons. Future work will extend this conformal risk formulation to multi-user MIMO-OFDM systems.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

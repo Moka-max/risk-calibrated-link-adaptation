@@ -1,0 +1,6 @@
+Ablation ID,Description,Goodput (bps/Hz),Actual BLER,Violation Rate
+Proposed Full System,Gamma-GRU + Calibration + epsilon*(eta),1.3982551699102188,0.034448409307855705,0.041666666666666664
+A-01: Remove Calibration,Uncalibrated Gamma-GRU with fixed epsilon,1.5683534517470819,0.04226778042403913,0.05555555555555555
+A-02: Fixed Risk Budget,Calibrated Gamma-GRU with constant epsilon_0,1.5683534517470819,0.04226778042403913,0.05555555555555555
+A-03: Point Prediction,Point GRU baseline without uncertainty,2.053521158773634,0.1801226936368589,0.2361111111111111
+A-04: Instantaneous CSI,No prediction (gamma_hat = gamma_t),1.9397959576502402,0.13935158800821337,0.18796296296296297
