@@ -286,6 +286,4 @@ Research interests: wireless communication, 5G/6G systems, signal processing, pr
 
 ---
 
-## License
 
-License to be determined. Add a `LICENSE` file (for example MIT or Apache-2.0) before public release.
