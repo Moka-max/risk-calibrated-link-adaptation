@@ -181,31 +181,61 @@ pip install -r requirements.txt
 
 ## Repository Structure
 
-Proposed layout; files will be added as implementation progresses.
-
 ```text
-Risk-Calibrated-Predictive-Link-Adaptation/
+risk-calibrated-link-adaptation/
 ├── README.md
 ├── requirements.txt
-├── src/
-│   ├── channel_model.py
-│   ├── feedback_delay.py
-│   ├── csi_prediction.py
-│   ├── uncertainty_estimation.py
-│   ├── risk_calibration.py
-│   └── link_adaptation.py
-├── matlab/
-│   ├── channel_simulation.m
-│   └── performance_analysis.m
-├── experiments/
-│   ├── baseline_results/
-│   └── predictive_results/
+├── Risk_Calibrated_Link_Adaptation_Report.docx
+├── risk_calibrated_la/
+│   ├── __init__.py
+│   ├── configs/
+│   │   └── default.yaml
+│   ├── channel/
+│   │   ├── doppler.py
+│   │   └── rayleigh.py
+│   ├── physical_layer/
+│   │   ├── bler_curves.py
+│   │   ├── convolutional.py
+│   │   ├── modulation.py
+│   │   └── viterbi.py
+│   ├── data/
+│   │   ├── generate.py
+│   │   └── splits.py
+│   ├── prediction/
+│   │   ├── gamma_gru.py
+│   │   ├── point_gru.py
+│   │   └── train.py
+│   ├── calibration/
+│   │   ├── conformal.py
+│   │   └── diagnostics.py
+│   ├── link_adaptation/
+│   │   ├── baselines.py
+│   │   └── risk_policy.py
+│   └── experiments/
+│       ├── run_all.py
+│       ├── ablations.py
+│       ├── bler_mapping.py
+│       ├── calibration_eval.py
+│       ├── channel_validation.py
+│       ├── distribution_shift_eval.py
+│       ├── horizon_risk.py
+│       ├── ieee_style.py
+│       ├── link_adaptation_eval.py
+│       ├── prediction_eval.py
+│       ├── risk_rate_tradeoff.py
+│       └── switching_stability.py
 ├── results/
-│   ├── throughput/
-│   ├── bler/
-│   └── plots/
-└── docs/
-    └── methodology.md
+│   ├── bler_cache/
+│   ├── checkpoints/
+│   ├── figures/
+│   └── tables/
+├── manuscript/
+│   ├── paper.tex
+│   ├── paper_letters.tex
+│   ├── references.bib
+│   └── figures/
+├── manuscript_full_10pages/
+└── manuscript_letters_4pages/
 ```
 
 ---
